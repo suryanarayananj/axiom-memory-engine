@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { Queue } from "bullmq";
 import { pool } from "../db/client.js";
 import { emitUserEvent } from "../api/sse.js";
+import { normalizeTopic } from "../types/memory.js";
 import { createRedisConnection } from "./connection.js";
 
 export type IngestionJobData = {
   userId: string;
   rawText: string;
+  topic: string;
 };
 
 const connection = createRedisConnection("queue");
@@ -21,9 +23,14 @@ export const memoryQueue = new Queue<IngestionJobData>("memory-ingestion", {
   },
 });
 
-export async function enqueueIngestion(userId: string, rawText: string): Promise<{ jobId: string; status: "queued" }> {
+export async function enqueueIngestion(
+  userId: string,
+  rawText: string,
+  topic?: string,
+): Promise<{ jobId: string; status: "queued" }> {
   const trimmedUserId = userId.trim();
   const trimmedText = rawText.trim();
+  const normalizedTopic = normalizeTopic(topic);
   if (!trimmedUserId) {
     throw new Error("userId is required");
   }
@@ -39,7 +46,11 @@ export async function enqueueIngestion(userId: string, rawText: string): Promise
   );
 
   try {
-    await memoryQueue.add("ingest", { userId: trimmedUserId, rawText: trimmedText }, { jobId });
+    await memoryQueue.add(
+      "ingest",
+      { userId: trimmedUserId, rawText: trimmedText, topic: normalizedTopic },
+      { jobId },
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to enqueue job";
     await pool.query(

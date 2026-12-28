@@ -16,7 +16,7 @@ import {
   type ExtractedFact,
 } from "../llm/prompts.js";
 import { generateJSON } from "../llm/provider.js";
-import type { MemoryAction } from "../types/memory.js";
+import { DEFAULT_TOPIC, inferTopicFromText, normalizeTopic, type MemoryAction } from "../types/memory.js";
 import { createRedisConnection } from "./connection.js";
 import type { IngestionJobData } from "./memoryQueue.js";
 import { passesSimilarityGate, routeMemoryAction } from "./routing.js";
@@ -47,12 +47,13 @@ async function setJobStatus(
 async function resolveFact(
   userId: string,
   fact: ExtractedFact,
+  topic: string,
 ): Promise<{ action: MemoryAction; memoryId: string | null; previousContent: string | null; newContent: string; reason: string }> {
   const embedding = await embedText(fact.content);
-  const similar = await findSimilarMemories(userId, embedding, 3);
+  const similar = await findSimilarMemories(userId, embedding, 3, topic);
   const top = similar[0];
   if (!top || !passesSimilarityGate(top.similarity)) {
-    const memory = await insertMemory(userId, fact.content, fact.category, embedding);
+    const memory = await insertMemory(userId, fact.content, fact.category, embedding, topic);
     return {
       action: "ADD",
       memoryId: memory.id,
@@ -90,7 +91,7 @@ async function resolveFact(
     };
   }
 
-  const memory = await insertMemory(userId, fact.content, fact.category, embedding);
+  const memory = await insertMemory(userId, fact.content, fact.category, embedding, topic);
   return {
     action: "ADD",
     memoryId: memory.id,
@@ -105,16 +106,18 @@ async function processIngestion(job: Job<IngestionJobData>): Promise<void> {
   if (!jobId) {
     throw new Error("Ingestion job is missing an id");
   }
-  const { userId, rawText } = job.data;
+  const { userId, rawText, topic } = job.data;
   await setJobStatus(jobId, "processing");
   emitUserEvent(userId, "job_status", { jobId, status: "processing" });
 
-  const prompt = factExtractionPrompt(rawText);
+  const fallbackTopic = inferTopicFromText(rawText) ?? topic ?? DEFAULT_TOPIC;
+  const prompt = factExtractionPrompt(rawText, fallbackTopic);
   const extracted = await generateJSON(prompt.system, prompt.user, ExtractedFactsSchema);
-  console.log("Extracted facts", { jobId, userId, count: extracted.facts.length });
+  const resolvedTopic = extracted.topic ? normalizeTopic(extracted.topic) : fallbackTopic;
+  console.log("Extracted facts", { jobId, userId, topic: resolvedTopic, count: extracted.facts.length });
 
   for (const fact of extracted.facts) {
-    const outcome = await resolveFact(userId, fact);
+    const outcome = await resolveFact(userId, fact, resolvedTopic);
     await logMemoryEvent({
       userId,
       memoryId: outcome.memoryId,

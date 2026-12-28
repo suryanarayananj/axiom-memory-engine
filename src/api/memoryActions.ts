@@ -1,20 +1,37 @@
-import { getActiveMemory, hybridSearch, listMemories, logMemoryEvent, softDeleteMemory } from "../db/memoryRepo.js";
+import { getActiveMemory, hybridSearch, listMemories, listTopics, logMemoryEvent, softDeleteMemory } from "../db/memoryRepo.js";
 import { embedText } from "../embeddings/minilm.js";
 import { enqueueIngestion } from "../queue/memoryQueue.js";
-import type { Memory, MemoryCategory, MemoryEvent, SearchResult } from "../types/memory.js";
+import type { Memory, MemoryCategory, MemoryEvent, SearchResult, TopicSummary } from "../types/memory.js";
 import { emitUserEvent } from "./sse.js";
 
-export async function ingestText(userId: string, text: string): Promise<{ jobId: string; status: "queued" }> {
-  return enqueueIngestion(userId, text);
+export async function ingestText(
+  userId: string,
+  text: string,
+  topic?: string,
+): Promise<{ jobId: string; status: "queued" }> {
+  return enqueueIngestion(userId, text, topic);
 }
 
-export async function searchMemories(userId: string, query: string, limit = 5): Promise<SearchResult[]> {
+export async function searchMemories(
+  userId: string,
+  query: string,
+  limit = 5,
+  topic?: string,
+): Promise<SearchResult[]> {
   const embedding = await embedText(query);
-  return hybridSearch(userId, query, embedding, limit);
+  return hybridSearch(userId, query, embedding, limit, topic);
 }
 
-export async function listUserMemories(userId: string, category?: MemoryCategory): Promise<Memory[]> {
-  return listMemories(userId, category);
+export async function listUserMemories(
+  userId: string,
+  category?: MemoryCategory,
+  topic?: string,
+): Promise<Memory[]> {
+  return listMemories(userId, category, topic);
+}
+
+export async function listUserTopics(userId: string): Promise<TopicSummary[]> {
+  return listTopics(userId);
 }
 
 export async function deleteUserMemory(userId: string, memoryId: string): Promise<MemoryEvent | null> {

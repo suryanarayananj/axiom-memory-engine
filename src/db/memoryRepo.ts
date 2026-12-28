@@ -3,21 +3,27 @@ import { RRF_K } from "./rrf.js";
 import type { QueryResultRow } from "pg";
 import { pool } from "./client.js";
 import {
+  DEFAULT_TOPIC,
   MemoryActionSchema,
   MemoryCategorySchema,
+  normalizeTopic,
   type Memory,
   type MemoryAction,
   type MemoryCategory,
   type MemoryEvent,
   type SearchResult,
   type SimilarMemory,
+  type TopicSummary,
 } from "../types/memory.js";
+
+const MEMORY_COLUMNS = `id, user_id, content, category, topic, metadata, is_active, created_at, updated_at`;
 
 type MemoryRow = QueryResultRow & {
   id: string;
   user_id: string;
   content: string;
   category: string;
+  topic: string;
   metadata: Record<string, unknown> | null;
   is_active: boolean;
   created_at: Date;
@@ -49,6 +55,7 @@ function mapMemory(row: MemoryRow): Memory {
     userId: row.user_id,
     content: row.content,
     category: MemoryCategorySchema.parse(row.category),
+    topic: row.topic || DEFAULT_TOPIC,
     metadata: row.metadata ?? {},
     isActive: row.is_active,
     createdAt: row.created_at,
@@ -74,13 +81,14 @@ export async function insertMemory(
   content: string,
   category: MemoryCategory,
   embedding: number[],
+  topic: string = DEFAULT_TOPIC,
   metadata: Record<string, unknown> = {},
 ): Promise<Memory> {
   const result = await pool.query<MemoryRow>(
-    `INSERT INTO memories (user_id, content, category, embedding, metadata)
-     VALUES ($1, $2, $3, $4::vector, $5::jsonb)
-     RETURNING id, user_id, content, category, metadata, is_active, created_at, updated_at`,
-    [userId, content, category, vectorParam(embedding), JSON.stringify(metadata)],
+    `INSERT INTO memories (user_id, content, category, topic, embedding, metadata)
+     VALUES ($1, $2, $3, $4, $5::vector, $6::jsonb)
+     RETURNING ${MEMORY_COLUMNS}`,
+    [userId, content, category, normalizeTopic(topic), vectorParam(embedding), JSON.stringify(metadata)],
   );
   const row = result.rows[0];
   if (!row) {
@@ -94,7 +102,7 @@ export async function updateMemory(memoryId: string, newContent: string, newEmbe
     `UPDATE memories
      SET content = $2, embedding = $3::vector, updated_at = now()
      WHERE id = $1 AND is_active = true
-     RETURNING id, user_id, content, category, metadata, is_active, created_at, updated_at`,
+     RETURNING ${MEMORY_COLUMNS}`,
     [memoryId, newContent, vectorParam(newEmbedding)],
   );
   const row = result.rows[0];
@@ -106,7 +114,7 @@ export async function updateMemory(memoryId: string, newContent: string, newEmbe
 
 export async function getActiveMemory(userId: string, memoryId: string): Promise<Memory | null> {
   const result = await pool.query<MemoryRow>(
-    `SELECT id, user_id, content, category, metadata, is_active, created_at, updated_at
+    `SELECT ${MEMORY_COLUMNS}
      FROM memories
      WHERE id = $1 AND user_id = $2 AND is_active = true`,
     [memoryId, userId],
@@ -125,38 +133,62 @@ export async function softDeleteMemory(userId: string, memoryId: string): Promis
   return (result.rowCount ?? 0) > 0;
 }
 
-export async function listMemories(userId: string, category?: MemoryCategory): Promise<Memory[]> {
-  const result = category
-    ? await pool.query<MemoryRow>(
-        `SELECT id, user_id, content, category, metadata, is_active, created_at, updated_at
-         FROM memories
-         WHERE user_id = $1 AND is_active = true AND category = $2
-         ORDER BY updated_at DESC`,
-        [userId, category],
-      )
-    : await pool.query<MemoryRow>(
-        `SELECT id, user_id, content, category, metadata, is_active, created_at, updated_at
-         FROM memories
-         WHERE user_id = $1 AND is_active = true
-         ORDER BY updated_at DESC`,
-        [userId],
-      );
+export async function listMemories(
+  userId: string,
+  category?: MemoryCategory,
+  topic?: string,
+): Promise<Memory[]> {
+  const topicFilter = topic ? normalizeTopic(topic) : undefined;
+  const result = await pool.query<MemoryRow>(
+    `SELECT ${MEMORY_COLUMNS}
+     FROM memories
+     WHERE user_id = $1
+       AND is_active = true
+       AND ($2::text IS NULL OR category = $2)
+       AND ($3::text IS NULL OR topic = $3)
+     ORDER BY updated_at DESC`,
+    [userId, category ?? null, topicFilter ?? null],
+  );
   return result.rows.map(mapMemory);
 }
 
-export async function findSimilarMemories(userId: string, embedding: number[], limit = 3): Promise<SimilarMemory[]> {
-  const result = await pool.query<MemoryRow & { similarity: number }>(
-    `SELECT id, content, category, 1 - (embedding <=> $1::vector) AS similarity
+export async function listTopics(userId: string): Promise<TopicSummary[]> {
+  const result = await pool.query<{ topic: string; count: string | number }>(
+    `SELECT topic, COUNT(*)::int AS count
      FROM memories
-     WHERE user_id = $2 AND is_active = true
+     WHERE user_id = $1 AND is_active = true
+     GROUP BY topic
+     ORDER BY topic ASC`,
+    [userId],
+  );
+  return result.rows.map((row) => ({
+    topic: row.topic || DEFAULT_TOPIC,
+    count: Number(row.count),
+  }));
+}
+
+export async function findSimilarMemories(
+  userId: string,
+  embedding: number[],
+  limit = 3,
+  topic?: string,
+): Promise<SimilarMemory[]> {
+  const topicFilter = topic ? normalizeTopic(topic) : undefined;
+  const result = await pool.query<MemoryRow & { similarity: number }>(
+    `SELECT id, content, category, topic, 1 - (embedding <=> $1::vector) AS similarity
+     FROM memories
+     WHERE user_id = $2
+       AND is_active = true
+       AND ($4::text IS NULL OR topic = $4)
      ORDER BY embedding <=> $1::vector
      LIMIT $3`,
-    [vectorParam(embedding), userId, limit],
+    [vectorParam(embedding), userId, limit, topicFilter ?? null],
   );
   return result.rows.map((row) => ({
     id: row.id,
     content: row.content,
     category: MemoryCategorySchema.parse(row.category),
+    topic: row.topic || DEFAULT_TOPIC,
     similarity: Number(row.similarity),
   }));
 }
@@ -166,29 +198,34 @@ export async function hybridSearch(
   query: string,
   queryEmbedding: number[],
   limit = 5,
+  topic?: string,
 ): Promise<SearchResult[]> {
   const trimmed = query.trim();
   if (!trimmed) {
     throw new Error("Search query is empty");
   }
+  const topicFilter = topic ? normalizeTopic(topic) : undefined;
 
   const result = await pool.query<QueryResultRow & SearchResult>(
     `WITH vector_hits AS (
-       SELECT id, content, category, updated_at,
+       SELECT id, content, category, topic, updated_at,
               ROW_NUMBER() OVER (ORDER BY embedding <=> $1::vector) AS vector_rank
        FROM memories
-       WHERE user_id = $2 AND is_active = true
+       WHERE user_id = $2
+         AND is_active = true
+         AND ($6::text IS NULL OR topic = $6)
        ORDER BY embedding <=> $1::vector
        LIMIT 20
      ),
      text_hits AS (
-       SELECT id, content, category, updated_at,
+       SELECT id, content, category, topic, updated_at,
               ROW_NUMBER() OVER (
                 ORDER BY ts_rank(search_vector, plainto_tsquery('english', $3)) DESC
               ) AS text_rank
        FROM memories
        WHERE user_id = $2
          AND is_active = true
+         AND ($6::text IS NULL OR topic = $6)
          AND search_vector @@ plainto_tsquery('english', $3)
        ORDER BY ts_rank(search_vector, plainto_tsquery('english', $3)) DESC
        LIMIT 20
@@ -197,6 +234,7 @@ export async function hybridSearch(
        COALESCE(v.id, t.id) AS id,
        COALESCE(v.content, t.content) AS content,
        COALESCE(v.category, t.category) AS category,
+       COALESCE(v.topic, t.topic) AS topic,
        COALESCE(v.updated_at, t.updated_at) AS "updatedAt",
        (
          COALESCE(1.0 / ($5 + v.vector_rank), 0)
@@ -206,13 +244,14 @@ export async function hybridSearch(
      FULL OUTER JOIN text_hits t ON v.id = t.id
      ORDER BY "rrfScore" DESC
      LIMIT $4`,
-    [vectorParam(queryEmbedding), userId, trimmed, limit, RRF_K],
+    [vectorParam(queryEmbedding), userId, trimmed, limit, RRF_K, topicFilter ?? null],
   );
 
   return result.rows.map((row) => ({
     id: String(row.id),
     content: String(row.content),
     category: MemoryCategorySchema.parse(row.category),
+    topic: String(row.topic || DEFAULT_TOPIC),
     rrfScore: Number(row.rrfScore),
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt : new Date(String(row.updatedAt)),
   }));

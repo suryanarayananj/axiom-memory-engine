@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS memories (
   user_id TEXT NOT NULL,
   content TEXT NOT NULL,
   category TEXT NOT NULL CHECK (category IN ('preference', 'fact', 'project', 'goal', 'other')),
+  topic TEXT NOT NULL DEFAULT 'general',
   embedding vector(384) NOT NULL,
   search_vector tsvector GENERATED ALWAYS AS (to_tsvector('english', content)) STORED,
   metadata JSONB DEFAULT '{}',
@@ -21,6 +22,11 @@ CREATE INDEX IF NOT EXISTS memories_search_vector_gin
 
 CREATE INDEX IF NOT EXISTS memories_user_active_idx
   ON memories (user_id, is_active);
+
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS topic TEXT NOT NULL DEFAULT 'general';
+
+CREATE INDEX IF NOT EXISTS memories_user_topic_active_idx
+  ON memories (user_id, topic, is_active);
 
 CREATE TABLE IF NOT EXISTS memory_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

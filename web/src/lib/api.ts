@@ -18,6 +18,7 @@ export type Memory = {
   userId: string;
   content: string;
   category: MemoryCategory;
+  topic: string;
   metadata: Record<string, unknown>;
   isActive: boolean;
   createdAt: string;
@@ -28,8 +29,14 @@ export type SearchHit = {
   id: string;
   content: string;
   category: MemoryCategory;
+  topic: string;
   rrfScore: number;
   updatedAt: string;
+};
+
+export type TopicSummary = {
+  topic: string;
+  count: number;
 };
 
 export type ChatResponse = {
@@ -89,25 +96,44 @@ export function fetchHealth(): Promise<Health> {
   return request<Health>("/api/health");
 }
 
-export function sendChat(userId: string, message: string): Promise<ChatResponse> {
+export function sendChat(userId: string, message: string, topic?: string): Promise<ChatResponse> {
   return request<ChatResponse>("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId, message }),
+    body: JSON.stringify({ userId, message, topic }),
   });
 }
 
-export function listMemories(userId: string, category?: MemoryCategory): Promise<{ memories: Memory[] }> {
+export function listMemories(
+  userId: string,
+  category?: MemoryCategory,
+  topic?: string,
+): Promise<{ memories: Memory[] }> {
   const params = new URLSearchParams({ userId });
   if (category) {
     params.set("category", category);
   }
+  if (topic) {
+    params.set("topic", topic);
+  }
   return request<{ memories: Memory[] }>(`/api/memories?${params.toString()}`);
 }
 
-export function searchMemories(userId: string, query: string): Promise<{ memories: SearchHit[] }> {
+export function searchMemories(
+  userId: string,
+  query: string,
+  topic?: string,
+): Promise<{ memories: SearchHit[] }> {
   const params = new URLSearchParams({ userId, q: query });
+  if (topic) {
+    params.set("topic", topic);
+  }
   return request<{ memories: SearchHit[] }>(`/api/memories?${params.toString()}`);
+}
+
+export function listTopics(userId: string): Promise<{ topics: TopicSummary[] }> {
+  const params = new URLSearchParams({ userId });
+  return request<{ topics: TopicSummary[] }>(`/api/topics?${params.toString()}`);
 }
 
 export function deleteMemory(userId: string, memoryId: string): Promise<{ deleted: boolean }> {

@@ -7,18 +7,22 @@ import { isModelReady } from "../embeddings/minilm.js";
 import { chatSystemPrompt } from "../llm/prompts.js";
 import { generateChatReply } from "../llm/provider.js";
 import { checkRedis } from "../queue/connection.js";
-import { MemoryCategorySchema, type Memory, type MemoryEvent, type SearchResult } from "../types/memory.js";
-import { deleteUserMemory, ingestText, listUserMemories, searchMemories } from "./memoryActions.js";
+import { inferTopicFromText, MemoryCategorySchema, TopicSchema, type Memory, type MemoryEvent, type SearchResult } from "../types/memory.js";
+import { deleteUserMemory, ingestText, listUserMemories, listUserTopics, searchMemories } from "./memoryActions.js";
 import { addClient, removeClient } from "./sse.js";
 
 const ChatBodySchema = z.object({
   userId: z.string().trim().min(1),
   message: z.string().trim().min(1),
+  topic: TopicSchema.optional(),
 });
+
+const OptionalTopicSchema = TopicSchema.optional();
 
 const IngestBodySchema = z.object({
   userId: z.string().trim().min(1),
   text: z.string().trim().min(1),
+  topic: OptionalTopicSchema,
 });
 
 const UserIdSchema = z.object({
@@ -29,6 +33,7 @@ const ListQuerySchema = z.object({
   userId: z.string().trim().min(1),
   q: z.string().trim().optional(),
   category: MemoryCategorySchema.optional(),
+  topic: OptionalTopicSchema,
 });
 
 const EventsQuerySchema = z.object({
@@ -56,6 +61,7 @@ function memoryJson(memory: Memory): {
   userId: string;
   content: string;
   category: string;
+  topic: string;
   metadata: Record<string, unknown>;
   isActive: boolean;
   createdAt: string;
@@ -66,6 +72,7 @@ function memoryJson(memory: Memory): {
     userId: memory.userId,
     content: memory.content,
     category: memory.category,
+    topic: memory.topic,
     metadata: memory.metadata,
     isActive: memory.isActive,
     createdAt: memory.createdAt.toISOString(),
@@ -77,6 +84,7 @@ function searchJson(result: SearchResult): {
   id: string;
   content: string;
   category: string;
+  topic: string;
   rrfScore: number;
   updatedAt: string;
 } {
@@ -84,6 +92,7 @@ function searchJson(result: SearchResult): {
     id: result.id,
     content: result.content,
     category: result.category,
+    topic: result.topic,
     rrfScore: result.rrfScore,
     updatedAt: result.updatedAt.toISOString(),
   };
@@ -160,10 +169,10 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) {
       return reply.code(400).send(validationBody(parsed.error));
     }
-    const { userId, message } = parsed.data;
+    const { userId, message, topic } = parsed.data;
     const memories = await searchMemories(userId, message, 5);
     const replyText = await generateChatReply(chatSystemPrompt(memories), message);
-    const job = await ingestText(userId, message);
+    const job = await ingestText(userId, message, inferTopicFromText(message) ?? topic);
     return reply.send({
       reply: replyText,
       memoriesUsed: memories.map(searchJson),
@@ -176,8 +185,17 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) {
       return reply.code(400).send(validationBody(parsed.error));
     }
-    const job = await ingestText(parsed.data.userId, parsed.data.text);
+    const job = await ingestText(parsed.data.userId, parsed.data.text, parsed.data.topic);
     return reply.code(202).send(job);
+  });
+
+  app.get("/api/topics", async (request, reply) => {
+    const parsed = UserIdSchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply.code(400).send(validationBody(parsed.error));
+    }
+    const topics = await listUserTopics(parsed.data.userId);
+    return reply.send({ topics });
   });
 
   app.get("/api/memories", async (request, reply) => {
@@ -185,12 +203,12 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) {
       return reply.code(400).send(validationBody(parsed.error));
     }
-    const { userId, q, category } = parsed.data;
+    const { userId, q, category, topic } = parsed.data;
     if (q) {
-      const memories = await searchMemories(userId, q, 5);
+      const memories = await searchMemories(userId, q, 5, topic);
       return reply.send({ memories: memories.map(searchJson) });
     }
-    const memories = await listUserMemories(userId, category);
+    const memories = await listUserMemories(userId, category, topic);
     return reply.send({ memories: memories.map(memoryJson) });
   });
 

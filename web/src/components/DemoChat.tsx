@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Play, Send } from "lucide-react";
-import { sendChat, waitForJob, type SearchHit } from "../lib/api";
+import { Send } from "lucide-react";
+import { sendChat, type SearchHit } from "../lib/api";
 
 type ChatMessage = {
   id: string;
@@ -9,38 +9,17 @@ type ChatMessage = {
   memoriesUsed?: SearchHit[];
 };
 
-const demoSteps = [
-  "I am building Axiom using Fastify and I love dark mode.",
-  "Actually I switched to light mode now.",
-  "What color mode do I prefer now?",
-];
-
 type DemoChatProps = {
   userId: string;
   healthy: boolean;
+  topic: string;
 };
 
-export function DemoChat({ userId, healthy }: DemoChatProps) {
+export function DemoChat({ userId, healthy, topic }: DemoChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-
-  async function speak(message: string, waitForMemory: boolean): Promise<void> {
-    setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", text: message }]);
-    const response = await sendChat(userId, message);
-    setMessages((current) => [
-      ...current,
-      { id: crypto.randomUUID(), role: "assistant", text: response.reply, memoriesUsed: response.memoriesUsed },
-    ]);
-    if (waitForMemory) {
-      const jobStatus = await waitForJob(response.jobId);
-      if (jobStatus === "failed") {
-        throw new Error("Memory extraction failed");
-      }
-    }
-  }
 
   async function onSend(): Promise<void> {
     const message = draft.trim();
@@ -50,9 +29,13 @@ export function DemoChat({ userId, healthy }: DemoChatProps) {
     setDraft("");
     setBusy(true);
     setError("");
-    setStatus("");
     try {
-      await speak(message, false);
+      setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", text: message }]);
+      const response = await sendChat(userId, message, topic);
+      setMessages((current) => [
+        ...current,
+        { id: crypto.randomUUID(), role: "assistant", text: response.reply, memoriesUsed: response.memoriesUsed },
+      ]);
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : "Chat failed");
     } finally {
@@ -60,52 +43,11 @@ export function DemoChat({ userId, healthy }: DemoChatProps) {
     }
   }
 
-  async function runDemo(): Promise<void> {
-    if (busy || !healthy) {
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      for (let index = 0; index < demoSteps.length; index += 1) {
-        const message = demoSteps[index];
-        if (!message) {
-          continue;
-        }
-        const step = index + 1;
-        setStatus(
-          step < 3 ? `Step ${step} of 3 — saving the memory before the next turn` : "Step 3 of 3 — recalling the updated preference",
-        );
-        await speak(message, step < 3);
-      }
-      setStatus("Demo finished");
-    } catch (demoError) {
-      setError(demoError instanceof Error ? demoError.message : "Demo failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <section className="flex min-h-[70vh] flex-col rounded-xl border border-zinc-800 bg-zinc-900/70 lg:min-h-0 lg:overflow-hidden">
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-3">
-        <div>
-          <h2 className="text-sm font-semibold text-zinc-100">Demo Chat</h2>
-          <p className="text-xs text-zinc-500">Memory is retrieved before the reply, then saved in the background.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void runDemo()}
-          disabled={!healthy || busy}
-          className="inline-flex items-center gap-2 rounded-md bg-emerald-400 px-3 py-2 text-sm font-medium text-zinc-950 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
-        >
-          <Play className="h-4 w-4" />
-          Run 3-Step Demo
-        </button>
-      </div>
+    <section className="flex min-h-[70vh] flex-1 flex-col bg-zinc-950 lg:min-h-0 lg:overflow-hidden">
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {messages.length === 0 ? (
-          <p className="text-sm text-zinc-500">Ask something, or run the demo to watch ADD, UPDATE, and recall.</p>
+          <p className="text-sm text-zinc-500">Ask something to recall memories and save new ones.</p>
         ) : null}
         {messages.map((message) => (
           <article key={message.id} className={message.role === "user" ? "ml-8" : "mr-8"}>
@@ -142,7 +84,6 @@ export function DemoChat({ userId, healthy }: DemoChatProps) {
         ))}
       </div>
       <div className="border-t border-zinc-800 px-4 py-3">
-        {status ? <p className="mb-2 text-xs text-zinc-400">{status}</p> : null}
         {error ? <p className="mb-2 text-xs text-rose-300">{error}</p> : null}
         <form
           className="flex gap-2"
@@ -154,7 +95,7 @@ export function DemoChat({ userId, healthy }: DemoChatProps) {
           <input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="Tell Axiom something worth remembering"
+            placeholder="Tell Axiom something, or say add this to career"
             disabled={!healthy || busy}
             className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none placeholder:text-zinc-600 focus:border-emerald-400"
           />

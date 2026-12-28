@@ -2,6 +2,7 @@ import request from "supertest";
 import type { FastifyInstance } from "fastify";
 import { createApp } from "../src/app.js";
 import { pool } from "../src/db/client.js";
+import { migrate } from "../src/db/migrate.js";
 import { insertMemory, listMemories } from "../src/db/memoryRepo.js";
 import { redis } from "../src/queue/connection.js";
 import { closeMemoryQueue } from "../src/queue/memoryQueue.js";
@@ -19,6 +20,7 @@ describe("REST API", () => {
   let baseUrl = "";
 
   beforeAll(async () => {
+    await migrate();
     app = await createApp();
     await app.listen({ port: 0, host: "127.0.0.1" });
     const address = app.server.address();
@@ -57,6 +59,15 @@ describe("REST API", () => {
     expect(response.status).toBe(202);
     expect(response.body.status).toBe("queued");
     expect(typeof response.body.jobId).toBe("string");
+  });
+
+  test("GET /api/topics lists topic folders for the user", async () => {
+    await insertMemory(userId, "User is planning a backend career", "goal", embedding(), "career");
+    await insertMemory(userId, "User likes light mode", "preference", embedding(), "general");
+    const response = await request(baseUrl).get("/api/topics").query({ userId });
+    expect(response.status).toBe(200);
+    const names = (response.body.topics as Array<{ topic: string; count: number }>).map((item) => item.topic);
+    expect(names).toEqual(expect.arrayContaining(["career", "general"]));
   });
 
   test("GET /api/memories lists an active memory and DELETE removes it", async () => {

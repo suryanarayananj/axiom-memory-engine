@@ -1,4 +1,5 @@
 import { reciprocalRank, rrfScore } from "../src/db/rrf.js";
+import { DEFAULT_TOPIC, inferTopicFromText, normalizeTopic } from "../src/types/memory.js";
 import { passesSimilarityGate, routeMemoryAction } from "../src/queue/routing.js";
 
 describe("RRF ranking", () => {
@@ -19,6 +20,20 @@ describe("RRF ranking", () => {
 
   test("a better rank scores higher than a worse rank", () => {
     expect(rrfScore(1, 3)).toBeGreaterThan(rrfScore(5, 8));
+  });
+});
+
+describe("topic folders", () => {
+  test("blank or missing names fall back to general and names are lowercased", () => {
+    expect(normalizeTopic(undefined)).toBe(DEFAULT_TOPIC);
+    expect(normalizeTopic("  ")).toBe(DEFAULT_TOPIC);
+    expect(normalizeTopic("Career Planning")).toBe("career planning");
+  });
+
+  test("chat text can name or create a topic", () => {
+    expect(inferTopicFromText("Add this to career")).toBe("career");
+    expect(inferTopicFromText("Create a new topic called food and add it there")).toBe("food");
+    expect(inferTopicFromText("I like light mode")).toBeNull();
   });
 });
 

@@ -170,11 +170,11 @@ async function main(): Promise<void> {
   await client.connect(transport);
   const tools = await client.listTools();
   const names = tools.tools.map((tool) => tool.name).sort();
-  const expected = ["add_memory", "delete_memory", "list_memories", "search_memory"];
+  const expected = ["add_memory", "delete_memory", "list_memories", "list_topics", "search_memory"];
   if (names.join(",") !== expected.join(",")) {
     fail(`MCP tools were ${names.join(", ")}`);
   }
-  pass("E4.9 MCP listed all four tools");
+  pass("E4.9 MCP listed all five tools");
 
   const mcpToken = `mcp-${token}`;
   await client.callTool({

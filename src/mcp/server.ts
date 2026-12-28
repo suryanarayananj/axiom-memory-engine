@@ -3,7 +3,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { MemoryCategorySchema } from "../types/memory.js";
-import { deleteUserMemory, ingestText, listUserMemories, searchMemories } from "../api/memoryActions.js";
+import { deleteUserMemory, ingestText, listUserMemories, listUserTopics, searchMemories } from "../api/memoryActions.js";
 
 function textResult(payload: unknown, isError = false): {
   content: Array<{ type: "text"; text: string }>;
@@ -21,35 +21,39 @@ export function createAxiomMcpServer(): McpServer {
   server.registerTool(
     "add_memory",
     {
-      description: "Queue raw text for durable memory extraction.",
+      description:
+        "Save text into Axiom as short facts under a topic folder. Pass topic when the user asks to store or update a named topic (for example career). Omit topic to use general.",
       inputSchema: {
         user_id: z.string().trim().min(1),
         text: z.string().trim().min(1),
+        topic: z.string().trim().min(1).max(64).optional(),
       },
     },
-    async ({ user_id, text }) => {
-      const job = await ingestText(user_id, text);
-      return textResult({ jobId: job.jobId, status: job.status });
+    async ({ user_id, text, topic }) => {
+      const job = await ingestText(user_id, text, topic);
+      return textResult({ jobId: job.jobId, status: job.status, topic: topic ?? "general" });
     },
   );
 
   server.registerTool(
     "search_memory",
     {
-      description: "Search active memories with hybrid vector and keyword retrieval.",
+      description: "Search active memories with hybrid vector and keyword retrieval. Optionally limit to one topic.",
       inputSchema: {
         user_id: z.string().trim().min(1),
         query: z.string().trim().min(1),
         limit: z.number().int().min(1).max(20).optional(),
+        topic: z.string().trim().min(1).max(64).optional(),
       },
     },
-    async ({ user_id, query, limit }) => {
-      const memories = await searchMemories(user_id, query, limit ?? 5);
+    async ({ user_id, query, limit, topic }) => {
+      const memories = await searchMemories(user_id, query, limit ?? 5, topic);
       return textResult({
         memories: memories.map((memory) => ({
           id: memory.id,
           content: memory.content,
           category: memory.category,
+          topic: memory.topic,
           rrf_score: memory.rrfScore,
           updated_at: memory.updatedAt.toISOString(),
         })),
@@ -60,23 +64,44 @@ export function createAxiomMcpServer(): McpServer {
   server.registerTool(
     "list_memories",
     {
-      description: "List active memories for a user, optionally filtered by category.",
+      description: "List active memories for a user, optionally filtered by category or topic.",
       inputSchema: {
         user_id: z.string().trim().min(1),
         category: MemoryCategorySchema.optional(),
+        topic: z.string().trim().min(1).max(64).optional(),
       },
     },
-    async ({ user_id, category }) => {
-      const memories = await listUserMemories(user_id, category);
+    async ({ user_id, category, topic }) => {
+      const memories = await listUserMemories(user_id, category, topic);
       return textResult({
         memories: memories.map((memory) => ({
           id: memory.id,
           user_id: memory.userId,
           content: memory.content,
           category: memory.category,
+          topic: memory.topic,
           is_active: memory.isActive,
           created_at: memory.createdAt.toISOString(),
           updated_at: memory.updatedAt.toISOString(),
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
+    "list_topics",
+    {
+      description: "List topic folders for this user with how many active memories each has. Call this when the user asks what topics are in Axiom.",
+      inputSchema: {
+        user_id: z.string().trim().min(1),
+      },
+    },
+    async ({ user_id }) => {
+      const topics = await listUserTopics(user_id);
+      return textResult({
+        topics: topics.map((item) => ({
+          topic: item.topic,
+          count: item.count,
         })),
       });
     },

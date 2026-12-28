@@ -11,6 +11,7 @@ export const ExtractedFactSchema = z.object({
 });
 
 export const ExtractedFactsSchema = z.object({
+  topic: z.string().trim().optional(),
   facts: z.array(ExtractedFactSchema),
 });
 
@@ -25,10 +26,10 @@ export const ConflictDecisionSchema = z.object({
 
 export type ConflictDecision = z.infer<typeof ConflictDecisionSchema>;
 
-export function chatSystemPrompt(memories: Array<{ content: string; category: string }>): string {
+export function chatSystemPrompt(memories: Array<{ content: string; category: string; topic?: string }>): string {
   const lines =
     memories.length > 0
-      ? memories.map((memory) => `- (${memory.category}) ${memory.content}`).join("\n")
+      ? memories.map((memory) => `- (${memory.category} / ${memory.topic ?? "general"}) ${memory.content}`).join("\n")
       : "No stored memories.";
   return [
     "You are Axiom, a concise assistant with persistent user memory.",
@@ -39,17 +40,19 @@ export function chatSystemPrompt(memories: Array<{ content: string; category: st
   ].join("\n");
 }
 
-export function factExtractionPrompt(rawText: string): { system: string; user: string } {
+export function factExtractionPrompt(rawText: string, defaultTopic: string): { system: string; user: string } {
   return {
     system: [
       "You extract durable user memories from a message.",
-      'Return JSON only with this shape: {"facts":[{"content":"string","category":"preference|fact|project|goal|other"}]}',
+      'Return JSON only with this shape: {"topic":"string","facts":[{"content":"string","category":"preference|fact|project|goal|other"}]}',
       "Rules:",
       "- One atomic, self-contained sentence per fact. Include the subject, usually \"User\".",
       "- Phrase preferences as \"User prefers <thing>\".",
       "- Phrase tools and projects as their own facts, for example \"User is building Axiom with Fastify\".",
-      "- Return {\"facts\":[]} for small talk with no durable information: hi, hello, thanks, thank you, ok, okay, bye.",
+      "- Return {\"topic\":\"general\",\"facts\":[]} for small talk with no durable information: hi, hello, thanks, thank you, ok, okay, bye.",
       "- Do not invent facts that are not stated.",
+      "- If the user names a topic, or asks to create/save/add into a topic, set topic to that short name.",
+      `- If the user does not name a topic, set topic to \"${defaultTopic}\".`,
     ].join("\n"),
     user: rawText,
   };
