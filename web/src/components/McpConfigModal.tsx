@@ -7,38 +7,7 @@ type McpConfigModalProps = {
   onClose: () => void;
 };
 
-function cursorConfig(apiUrl: string, userId: string): string {
-  return JSON.stringify(
-    {
-      mcpServers: {
-        axiom: {
-          url: `${apiUrl}/mcp`,
-        },
-      },
-      userId,
-    },
-    null,
-    2,
-  );
-}
-
-function claudeConfig(apiUrl: string, userId: string): string {
-  return JSON.stringify(
-    {
-      mcpServers: {
-        axiom: {
-          command: "npx",
-          args: ["-y", "mcp-remote", `${apiUrl}/mcp`],
-        },
-      },
-      userId,
-    },
-    null,
-    2,
-  );
-}
-
-function ConfigBlock({ label, value }: { label: string; value: string }) {
+function CopyBlock({ label, value, hint }: { label: string; value: string; hint?: string }) {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
 
@@ -77,29 +46,36 @@ function ConfigBlock({ label, value }: { label: string; value: string }) {
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
+      {hint ? <p className="mb-2 text-xs text-zinc-500">{hint}</p> : null}
       {copyError ? <p className="mb-2 text-xs text-rose-300">{copyError}</p> : null}
-      <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-300">{value}</pre>
+      <p className="break-all rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-200">{value}</p>
     </div>
   );
 }
 
 export function McpConfigModal({ userId, apiUrl, onClose }: McpConfigModalProps) {
+  const mcpUrl = `${apiUrl.replace(/\/$/, "")}/mcp?user_id=${encodeURIComponent(userId)}`;
+
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4">
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-4">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-zinc-100">Connect via MCP</h2>
-            <p className="mt-1 text-xs text-zinc-500">Pass this user id as user_id when calling the tools.</p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Copy this URL into Claude. It already includes your id, so this browser and Claude share memory. Other
+              visitors get a different id.
+            </p>
           </div>
           <button type="button" aria-label="Close MCP config" onClick={onClose} className="text-zinc-400">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="space-y-4">
-          <ConfigBlock label="Cursor" value={cursorConfig(apiUrl, userId)} />
-          <ConfigBlock label="Claude Desktop" value={claudeConfig(apiUrl, userId)} />
-        </div>
+        <CopyBlock
+          label="Server URL"
+          value={mcpUrl}
+          hint="Claude Desktop → Connectors → Add custom connector. No extra header. No user_id in chat."
+        />
       </div>
     </div>
   );

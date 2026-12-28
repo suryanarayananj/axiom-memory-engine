@@ -7,8 +7,8 @@ import { isModelReady } from "../embeddings/minilm.js";
 import { chatSystemPrompt } from "../llm/prompts.js";
 import { generateChatReply } from "../llm/provider.js";
 import { checkRedis } from "../queue/connection.js";
-import { inferTopicFromText, MemoryCategorySchema, TopicSchema, type Memory, type MemoryEvent, type SearchResult } from "../types/memory.js";
-import { deleteUserMemory, ingestText, listUserMemories, listUserTopics, searchMemories } from "./memoryActions.js";
+import { inferTopicFromText, inferTopicRenameFromText, MemoryCategorySchema, TopicSchema, type Memory, type MemoryEvent, type SearchResult } from "../types/memory.js";
+import { deleteUserMemory, ingestText, listUserMemories, listUserTopics, renameUserTopic, searchMemories } from "./memoryActions.js";
 import { addClient, removeClient } from "./sse.js";
 
 const ChatBodySchema = z.object({
@@ -27,6 +27,12 @@ const IngestBodySchema = z.object({
 
 const UserIdSchema = z.object({
   userId: z.string().trim().min(1),
+});
+
+const RenameTopicBodySchema = z.object({
+  userId: z.string().trim().min(1),
+  from: TopicSchema,
+  to: TopicSchema,
 });
 
 const ListQuerySchema = z.object({
@@ -170,6 +176,17 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send(validationBody(parsed.error));
     }
     const { userId, message, topic } = parsed.data;
+    const rename = inferTopicRenameFromText(message);
+    if (rename) {
+      const from = rename.from ?? topic ?? "general";
+      const result = await renameUserTopic(userId, from, rename.to);
+      return reply.send({
+        reply: `Renamed topic ${result.from} to ${result.to}.`,
+        memoriesUsed: [],
+        jobId: "",
+        renamedTopic: { from: result.from, to: result.to, updated: result.updated },
+      });
+    }
     const memories = await searchMemories(userId, message, 5);
     const replyText = await generateChatReply(chatSystemPrompt(memories), message);
     const job = await ingestText(userId, message, inferTopicFromText(message) ?? topic);
@@ -196,6 +213,18 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     }
     const topics = await listUserTopics(parsed.data.userId);
     return reply.send({ topics });
+  });
+
+  app.patch("/api/topics", async (request, reply) => {
+    const parsed = RenameTopicBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send(validationBody(parsed.error));
+    }
+    if (parsed.data.from === parsed.data.to) {
+      return reply.send({ from: parsed.data.from, to: parsed.data.to, updated: 0 });
+    }
+    const result = await renameUserTopic(parsed.data.userId, parsed.data.from, parsed.data.to);
+    return reply.send(result);
   });
 
   app.get("/api/memories", async (request, reply) => {

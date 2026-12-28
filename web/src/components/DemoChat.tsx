@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Send } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { sendChat, type SearchHit } from "../lib/api";
 
 type ChatMessage = {
@@ -13,9 +13,10 @@ type DemoChatProps = {
   userId: string;
   healthy: boolean;
   topic: string;
+  onRenamedTopic: (from: string, to: string) => void;
 };
 
-export function DemoChat({ userId, healthy, topic }: DemoChatProps) {
+export function DemoChat({ userId, healthy, topic, onRenamedTopic }: DemoChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,6 +33,9 @@ export function DemoChat({ userId, healthy, topic }: DemoChatProps) {
     try {
       setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", text: message }]);
       const response = await sendChat(userId, message, topic);
+      if (response.renamedTopic) {
+        onRenamedTopic(response.renamedTopic.from, response.renamedTopic.to);
+      }
       setMessages((current) => [
         ...current,
         { id: crypto.randomUUID(), role: "assistant", text: response.reply, memoriesUsed: response.memoriesUsed },
@@ -43,69 +47,81 @@ export function DemoChat({ userId, healthy, topic }: DemoChatProps) {
     }
   }
 
+  const canSend = healthy && !busy && draft.trim().length > 0;
+
   return (
     <section className="flex min-h-[70vh] flex-1 flex-col bg-zinc-950 lg:min-h-0 lg:overflow-hidden">
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div className="flex-1 overflow-y-auto">
         {messages.length === 0 ? (
-          <p className="text-sm text-zinc-500">Ask something to recall memories and save new ones.</p>
-        ) : null}
-        {messages.map((message) => (
-          <article key={message.id} className={message.role === "user" ? "ml-8" : "mr-8"}>
-            <p className="mb-1 text-[11px] uppercase tracking-wide text-zinc-500">{message.role}</p>
-            <div
-              className={
-                message.role === "user"
-                  ? "rounded-lg bg-zinc-800 px-3 py-2 text-sm text-zinc-100"
-                  : "rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
-              }
-            >
-              {message.text}
-            </div>
-            {message.memoriesUsed ? (
-              <details className="mt-2">
-                <summary className="cursor-pointer text-xs text-emerald-300">Memories Used (RRF Score)</summary>
-                <ul className="mt-2 space-y-1">
-                  {message.memoriesUsed.length === 0 ? (
-                    <li className="text-xs text-zinc-500">No memories retrieved for this turn.</li>
-                  ) : (
-                    message.memoriesUsed.map((memory) => (
-                      <li key={memory.id} className="rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-300">
-                        <span className="mr-2 rounded bg-emerald-400/15 px-1.5 py-0.5 text-emerald-200">
-                          {memory.rrfScore.toFixed(3)}
-                        </span>
-                        {memory.content}
-                      </li>
-                    ))
-                  )}
-                </ul>
-              </details>
-            ) : null}
-          </article>
-        ))}
+          <div className="flex h-full min-h-64 items-center justify-center px-4">
+            <p className="text-center text-2xl font-medium text-zinc-200">Add a memory, or change one</p>
+          </div>
+        ) : (
+          <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
+            {messages.map((message) => (
+              <article key={message.id} className={message.role === "user" ? "flex justify-end" : ""}>
+                {message.role === "user" ? (
+                  <div className="max-w-[80%] rounded-3xl bg-zinc-800 px-4 py-2.5 text-[15px] leading-relaxed text-zinc-100">
+                    {message.text}
+                  </div>
+                ) : (
+                  <div className="text-[15px] leading-relaxed text-zinc-100">
+                    <p className="whitespace-pre-wrap">{message.text}</p>
+                    {message.memoriesUsed ? (
+                      <details className="mt-3">
+                        <summary className="cursor-pointer text-xs text-zinc-400">Memories used</summary>
+                        <ul className="mt-2 space-y-1">
+                          {message.memoriesUsed.length === 0 ? (
+                            <li className="text-xs text-zinc-500">No memories retrieved for this turn.</li>
+                          ) : (
+                            message.memoriesUsed.map((memory) => (
+                              <li key={memory.id} className="rounded-lg bg-zinc-900 px-2 py-1 text-xs text-zinc-300">
+                                <span className="mr-2 text-zinc-500">{memory.rrfScore.toFixed(3)}</span>
+                                {memory.content}
+                              </li>
+                            ))
+                          )}
+                        </ul>
+                      </details>
+                    ) : null}
+                  </div>
+                )}
+              </article>
+            ))}
+            {busy ? <p className="text-sm text-zinc-500">Thinking…</p> : null}
+          </div>
+        )}
       </div>
-      <div className="border-t border-zinc-800 px-4 py-3">
-        {error ? <p className="mb-2 text-xs text-rose-300">{error}</p> : null}
+      <div className="px-4 pb-6">
+        {error ? <p className="mx-auto mb-2 max-w-3xl text-xs text-rose-300">{error}</p> : null}
         <form
-          className="flex gap-2"
+          className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-3xl border border-zinc-700 bg-zinc-900 px-3 py-2 shadow-lg shadow-black/20"
           onSubmit={(event) => {
             event.preventDefault();
             void onSend();
           }}
         >
-          <input
+          <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="Tell Axiom something, or say add this to career"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void onSend();
+              }
+            }}
+            placeholder="Add a memory, or say rename career to work"
             disabled={!healthy || busy}
-            className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none placeholder:text-zinc-600 focus:border-emerald-400"
+            rows={1}
+            className="max-h-40 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-zinc-500"
           />
           <button
             type="submit"
-            disabled={!healthy || busy || draft.trim().length === 0}
-            className="inline-flex items-center gap-2 rounded-md border border-zinc-700 px-3 py-2 text-sm text-zinc-100 disabled:text-zinc-600"
+            aria-label="Send"
+            disabled={!canSend}
+            className="mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-950 disabled:bg-zinc-700 disabled:text-zinc-500"
           >
-            <Send className="h-4 w-4" />
-            Send
+            <ArrowUp className="h-4 w-4" />
           </button>
         </form>
       </div>

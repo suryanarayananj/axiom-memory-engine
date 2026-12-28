@@ -1,9 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { MemoryCategorySchema } from "../types/memory.js";
-import { deleteUserMemory, ingestText, listUserMemories, listUserTopics, searchMemories } from "../api/memoryActions.js";
+import { deleteUserMemory, ingestText, listUserMemories, listUserTopics, renameUserTopic, searchMemories } from "../api/memoryActions.js";
+import { defaultUserIdFromParts, resolveUserId } from "./userId.js";
 
 function textResult(payload: unknown, isError = false): {
   content: Array<{ type: "text"; text: string }>;
@@ -15,22 +16,42 @@ function textResult(payload: unknown, isError = false): {
   };
 }
 
-export function createAxiomMcpServer(): McpServer {
+const OptionalUserIdSchema = z.string().trim().min(1).optional();
+
+export function defaultUserIdFromRequest(request: FastifyRequest): string | undefined {
+  return defaultUserIdFromParts(request.query, request.headers["x-axiom-user-id"]);
+}
+
+function missingUserResult() {
+  return textResult(
+    {
+      error: "user_id_required",
+      message: "Connect with /mcp?user_id=... from the Axiom site, or pass user_id",
+    },
+    true,
+  );
+}
+
+export function createAxiomMcpServer(defaultUserId?: string): McpServer {
   const server = new McpServer({ name: "axiom", version: "0.1.0" });
 
   server.registerTool(
     "add_memory",
     {
       description:
-        "Save text into Axiom as short facts under a topic folder. Pass topic when the user asks to store or update a named topic (for example career). Omit topic to use general.",
+        "Save text into Axiom as short facts under a topic folder. Pass topic when the user asks to store or update a named topic (for example career). Omit topic to use general. Omit user_id when the connector URL already has user_id.",
       inputSchema: {
-        user_id: z.string().trim().min(1),
+        user_id: OptionalUserIdSchema,
         text: z.string().trim().min(1),
         topic: z.string().trim().min(1).max(64).optional(),
       },
     },
     async ({ user_id, text, topic }) => {
-      const job = await ingestText(user_id, text, topic);
+      const resolved = resolveUserId(user_id, defaultUserId);
+      if (!resolved) {
+        return missingUserResult();
+      }
+      const job = await ingestText(resolved, text, topic);
       return textResult({ jobId: job.jobId, status: job.status, topic: topic ?? "general" });
     },
   );
@@ -38,16 +59,21 @@ export function createAxiomMcpServer(): McpServer {
   server.registerTool(
     "search_memory",
     {
-      description: "Search active memories with hybrid vector and keyword retrieval. Optionally limit to one topic.",
+      description:
+        "Search active memories with hybrid vector and keyword retrieval. Optionally limit to one topic. Omit user_id when the connector URL already has user_id.",
       inputSchema: {
-        user_id: z.string().trim().min(1),
+        user_id: OptionalUserIdSchema,
         query: z.string().trim().min(1),
         limit: z.number().int().min(1).max(20).optional(),
         topic: z.string().trim().min(1).max(64).optional(),
       },
     },
     async ({ user_id, query, limit, topic }) => {
-      const memories = await searchMemories(user_id, query, limit ?? 5, topic);
+      const resolved = resolveUserId(user_id, defaultUserId);
+      if (!resolved) {
+        return missingUserResult();
+      }
+      const memories = await searchMemories(resolved, query, limit ?? 5, topic);
       return textResult({
         memories: memories.map((memory) => ({
           id: memory.id,
@@ -64,15 +90,20 @@ export function createAxiomMcpServer(): McpServer {
   server.registerTool(
     "list_memories",
     {
-      description: "List active memories for a user, optionally filtered by category or topic.",
+      description:
+        "List active memories for a user, optionally filtered by category or topic. Omit user_id when the connector URL already has user_id.",
       inputSchema: {
-        user_id: z.string().trim().min(1),
+        user_id: OptionalUserIdSchema,
         category: MemoryCategorySchema.optional(),
         topic: z.string().trim().min(1).max(64).optional(),
       },
     },
     async ({ user_id, category, topic }) => {
-      const memories = await listUserMemories(user_id, category, topic);
+      const resolved = resolveUserId(user_id, defaultUserId);
+      if (!resolved) {
+        return missingUserResult();
+      }
+      const memories = await listUserMemories(resolved, category, topic);
       return textResult({
         memories: memories.map((memory) => ({
           id: memory.id,
@@ -91,13 +122,18 @@ export function createAxiomMcpServer(): McpServer {
   server.registerTool(
     "list_topics",
     {
-      description: "List topic folders for this user with how many active memories each has. Call this when the user asks what topics are in Axiom.",
+      description:
+        "List topic folders for this user with how many active memories each has. Call this when the user asks what topics are in Axiom. Omit user_id when the connector URL already has user_id.",
       inputSchema: {
-        user_id: z.string().trim().min(1),
+        user_id: OptionalUserIdSchema,
       },
     },
     async ({ user_id }) => {
-      const topics = await listUserTopics(user_id);
+      const resolved = resolveUserId(user_id, defaultUserId);
+      if (!resolved) {
+        return missingUserResult();
+      }
+      const topics = await listUserTopics(resolved);
       return textResult({
         topics: topics.map((item) => ({
           topic: item.topic,
@@ -108,16 +144,45 @@ export function createAxiomMcpServer(): McpServer {
   );
 
   server.registerTool(
+    "rename_topic",
+    {
+      description:
+        "Rename a topic folder for this user. Moves all active memories from from_topic to to_topic. Use when the user asks to rename or change a topic name. Omit user_id when the connector URL already has user_id.",
+      inputSchema: {
+        user_id: OptionalUserIdSchema,
+        from_topic: z.string().trim().min(1).max(64),
+        to_topic: z.string().trim().min(1).max(64),
+      },
+    },
+    async ({ user_id, from_topic, to_topic }) => {
+      const resolved = resolveUserId(user_id, defaultUserId);
+      if (!resolved) {
+        return missingUserResult();
+      }
+      const result = await renameUserTopic(resolved, from_topic, to_topic);
+      return textResult({
+        from_topic: result.from,
+        to_topic: result.to,
+        updated: result.updated,
+      });
+    },
+  );
+
+  server.registerTool(
     "delete_memory",
     {
-      description: "Soft-delete one active memory owned by the user.",
+      description: "Soft-delete one active memory owned by the user. Omit user_id when the connector URL already has user_id.",
       inputSchema: {
-        user_id: z.string().trim().min(1),
+        user_id: OptionalUserIdSchema,
         memory_id: z.string().uuid(),
       },
     },
     async ({ user_id, memory_id }) => {
-      const event = await deleteUserMemory(user_id, memory_id);
+      const resolved = resolveUserId(user_id, defaultUserId);
+      if (!resolved) {
+        return missingUserResult();
+      }
+      const event = await deleteUserMemory(resolved, memory_id);
       if (!event) {
         return textResult({ error: "memory_not_found", message: "No active memory for this user" }, true);
       }
@@ -138,7 +203,7 @@ export function registerMcp(app: FastifyInstance): void {
     url: "/mcp",
     handler: async (request, reply) => {
       reply.hijack();
-      const server = createAxiomMcpServer();
+      const server = createAxiomMcpServer(defaultUserIdFromRequest(request));
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

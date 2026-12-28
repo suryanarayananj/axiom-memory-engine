@@ -43,6 +43,7 @@ export type ChatResponse = {
   reply: string;
   memoriesUsed: SearchHit[];
   jobId: string;
+  renamedTopic?: { from: string; to: string; updated: number };
 };
 
 export type PipelineItem =
@@ -62,6 +63,13 @@ export type PipelineItem =
       previousContent: string | null;
       newContent: string | null;
       reason: string | null;
+      at: string;
+    }
+  | {
+      kind: "topic";
+      id: string;
+      from: string;
+      to: string;
       at: string;
     };
 
@@ -136,6 +144,18 @@ export function listTopics(userId: string): Promise<{ topics: TopicSummary[] }> 
   return request<{ topics: TopicSummary[] }>(`/api/topics?${params.toString()}`);
 }
 
+export function renameTopic(
+  userId: string,
+  from: string,
+  to: string,
+): Promise<{ from: string; to: string; updated: number }> {
+  return request<{ from: string; to: string; updated: number }>("/api/topics", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, from, to }),
+  });
+}
+
 export function deleteMemory(userId: string, memoryId: string): Promise<{ deleted: boolean }> {
   return request<{ deleted: boolean }>(`/api/memories/${memoryId}?userId=${encodeURIComponent(userId)}`, {
     method: "DELETE",
@@ -206,6 +226,16 @@ export function connectStream(userId: string): void {
         resolve(data.status);
       }
     }
+  });
+  source.addEventListener("topic_renamed", (event) => {
+    const data = JSON.parse((event as MessageEvent<string>).data) as { from: string; to: string };
+    emit({
+      kind: "topic",
+      id: crypto.randomUUID(),
+      from: data.from,
+      to: data.to,
+      at: new Date().toISOString(),
+    });
   });
   source.addEventListener("memory_event", (event) => {
     const data = JSON.parse((event as MessageEvent<string>).data) as {

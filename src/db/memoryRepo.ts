@@ -152,6 +152,21 @@ export async function listMemories(
   return result.rows.map(mapMemory);
 }
 
+export async function renameTopic(userId: string, fromTopic: string, toTopic: string): Promise<number> {
+  const from = normalizeTopic(fromTopic);
+  const to = normalizeTopic(toTopic);
+  if (from === to) {
+    return 0;
+  }
+  const result = await pool.query(
+    `UPDATE memories
+     SET topic = $3, updated_at = now()
+     WHERE user_id = $1 AND topic = $2 AND is_active = true`,
+    [userId, from, to],
+  );
+  return result.rowCount ?? 0;
+}
+
 export async function listTopics(userId: string): Promise<TopicSummary[]> {
   const result = await pool.query<{ topic: string; count: string | number }>(
     `SELECT topic, COUNT(*)::int AS count

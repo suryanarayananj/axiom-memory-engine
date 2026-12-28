@@ -1,5 +1,5 @@
 import { reciprocalRank, rrfScore } from "../src/db/rrf.js";
-import { DEFAULT_TOPIC, inferTopicFromText, normalizeTopic } from "../src/types/memory.js";
+import { DEFAULT_TOPIC, inferTopicFromText, inferTopicRenameFromText, normalizeTopic } from "../src/types/memory.js";
 import { passesSimilarityGate, routeMemoryAction } from "../src/queue/routing.js";
 
 describe("RRF ranking", () => {
@@ -34,6 +34,13 @@ describe("topic folders", () => {
     expect(inferTopicFromText("Add this to career")).toBe("career");
     expect(inferTopicFromText("Create a new topic called food and add it there")).toBe("food");
     expect(inferTopicFromText("I like light mode")).toBeNull();
+  });
+
+  test("chat text can rename a topic", () => {
+    expect(inferTopicRenameFromText("Rename career to work")).toEqual({ from: "career", to: "work" });
+    expect(inferTopicRenameFromText("Change the topic food to cooking")).toEqual({ from: "food", to: "cooking" });
+    expect(inferTopicRenameFromText("Rename this topic to travel")).toEqual({ from: null, to: "travel" });
+    expect(inferTopicRenameFromText("Add this to career")).toBeNull();
   });
 });
 

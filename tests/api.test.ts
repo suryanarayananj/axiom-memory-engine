@@ -70,6 +70,23 @@ describe("REST API", () => {
     expect(names).toEqual(expect.arrayContaining(["career", "general"]));
   });
 
+  test("PATCH /api/topics renames a topic folder for the user", async () => {
+    await insertMemory(userId, "User is planning a backend career", "goal", embedding(), "career");
+    const response = await request(baseUrl).patch("/api/topics").send({
+      userId,
+      from: "career",
+      to: "work",
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.from).toBe("career");
+    expect(response.body.to).toBe("work");
+    expect(response.body.updated).toBeGreaterThanOrEqual(1);
+    const listed = await request(baseUrl).get("/api/topics").query({ userId });
+    const names = (listed.body.topics as Array<{ topic: string }>).map((item) => item.topic);
+    expect(names).toContain("work");
+    expect(names).not.toContain("career");
+  });
+
   test("GET /api/memories lists an active memory and DELETE removes it", async () => {
     const created = await insertMemory(userId, "User prefers listed facts", "fact", embedding());
     const listed = await request(baseUrl).get("/api/memories").query({ userId });

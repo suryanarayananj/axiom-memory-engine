@@ -52,6 +52,11 @@ export default function App() {
   useEffect(() => {
     connectStream(userId);
     return subscribePipeline((item) => {
+      if (item.kind === "topic") {
+        setSelectedTopic((current) => (current === item.from ? item.to : current));
+        setRefreshKey((value) => value + 1);
+        return;
+      }
       if (item.kind === "memory" || (item.kind === "job" && (item.status === "completed" || item.status === "failed"))) {
         setRefreshKey((value) => value + 1);
       }
@@ -63,28 +68,41 @@ export default function App() {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       {healthy ? null : <ColdStartBanner />}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-4 py-4">
         <div className="flex items-center gap-3">
-          <img src={axiomLogo} alt="Axiom" className="h-8 w-8 rounded-md object-cover" />
-          <p className="text-sm font-semibold tracking-wide">Axiom</p>
+          <img src={axiomLogo} alt="Axiom" className="h-10 w-10 rounded-lg object-cover" />
+          <p className="text-2xl font-semibold tracking-tight text-zinc-50">Axiom</p>
           <span className={`h-2.5 w-2.5 rounded-full ${dotClass}`} aria-label={healthy ? "healthy" : "unhealthy"} />
         </div>
         <button
           type="button"
           onClick={() => setMcpOpen(true)}
-          className="rounded-md bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-950"
+          className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-950"
         >
           Connect via MCP
         </button>
       </header>
-      <main className="flex min-h-0 flex-col lg:h-[calc(100vh-73px)] lg:flex-row lg:overflow-hidden">
+      <main className="flex min-h-0 flex-col lg:h-[calc(100vh-4.75rem)] lg:flex-row lg:overflow-hidden">
         <TopicSidebar
           userId={userId}
           refreshKey={refreshKey}
           selectedTopic={selectedTopic}
           onSelectTopic={setSelectedTopic}
+          onRenamedTopic={(from, to) => {
+            setSelectedTopic((current) => (current === from ? to : current));
+            setRefreshKey((value) => value + 1);
+          }}
         />
-        <DemoChat key={userId} userId={userId} healthy={healthy} topic={selectedTopic} />
+        <DemoChat
+          key={userId}
+          userId={userId}
+          healthy={healthy}
+          topic={selectedTopic}
+          onRenamedTopic={(from, to) => {
+            setSelectedTopic((current) => (current === from ? to : current));
+            setRefreshKey((value) => value + 1);
+          }}
+        />
       </main>
       {mcpOpen ? <McpConfigModal userId={userId} apiUrl={API_URL} onClose={() => setMcpOpen(false)} /> : null}
     </div>

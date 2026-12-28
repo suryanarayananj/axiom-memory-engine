@@ -19,6 +19,17 @@ export function normalizeTopic(value?: string | null): string {
   return parsed.success ? parsed.data : DEFAULT_TOPIC;
 }
 
+function cleanTopicPhrase(raw: string | undefined): string | null {
+  const trimmed = raw
+    ?.replace(/\b(and|then|there|here|please|now)\b[\s\S]*$/i, "")
+    .replace(/[.?!,;:]+$/g, "")
+    .trim();
+  if (!trimmed) {
+    return null;
+  }
+  return normalizeTopic(trimmed);
+}
+
 export function inferTopicFromText(text: string): string | null {
   const patterns = [
     /(?:add|save|store|put|update)\b[\s\S]{0,80}?\b(?:to|in|under|into)\s+(?:the\s+)?(?:topic\s+)?([a-z0-9][a-z0-9 \-]{0,62})/i,
@@ -26,12 +37,32 @@ export function inferTopicFromText(text: string): string | null {
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);
-    const raw = match?.[1]
-      ?.replace(/\b(and|then|there|here|please|now)\b[\s\S]*$/i, "")
-      .replace(/[.?!,;:]+$/g, "")
-      .trim();
-    if (raw) {
-      return normalizeTopic(raw);
+    const topic = cleanTopicPhrase(match?.[1]);
+    if (topic) {
+      return topic;
+    }
+  }
+  return null;
+}
+
+export type TopicRename = { from: string | null; to: string };
+
+export function inferTopicRenameFromText(text: string): TopicRename | null {
+  const current = text.match(
+    /(?:rename|change|retitle)\s+(?:this|the)\s+topic\s+to\s+(?:the\s+)?(?:topic\s+)?([a-z0-9][a-z0-9 \-]{0,62})/i,
+  );
+  const currentTo = cleanTopicPhrase(current?.[1]);
+  if (currentTo) {
+    return { from: null, to: currentTo };
+  }
+  const named = text.match(
+    /(?:rename|change|retitle)\s+(?:the\s+)?(?:topic\s+)?(?:called\s+|named\s+)?([a-z0-9][a-z0-9 \-]{0,62}?)\s+to\s+(?:the\s+)?(?:topic\s+)?([a-z0-9][a-z0-9 \-]{0,62})/i,
+  );
+  if (named?.[1] && named[2]) {
+    const from = cleanTopicPhrase(named[1]);
+    const to = cleanTopicPhrase(named[2]);
+    if (from && to && from !== to) {
+      return { from, to };
     }
   }
   return null;

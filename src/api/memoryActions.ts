@@ -1,7 +1,7 @@
-import { getActiveMemory, hybridSearch, listMemories, listTopics, logMemoryEvent, softDeleteMemory } from "../db/memoryRepo.js";
+import { getActiveMemory, hybridSearch, listMemories, listTopics, logMemoryEvent, renameTopic, softDeleteMemory } from "../db/memoryRepo.js";
 import { embedText } from "../embeddings/minilm.js";
 import { enqueueIngestion } from "../queue/memoryQueue.js";
-import type { Memory, MemoryCategory, MemoryEvent, SearchResult, TopicSummary } from "../types/memory.js";
+import { normalizeTopic, type Memory, type MemoryCategory, type MemoryEvent, type SearchResult, type TopicSummary } from "../types/memory.js";
 import { emitUserEvent } from "./sse.js";
 
 export async function ingestText(
@@ -32,6 +32,18 @@ export async function listUserMemories(
 
 export async function listUserTopics(userId: string): Promise<TopicSummary[]> {
   return listTopics(userId);
+}
+
+export async function renameUserTopic(
+  userId: string,
+  fromTopic: string,
+  toTopic: string,
+): Promise<{ from: string; to: string; updated: number }> {
+  const from = normalizeTopic(fromTopic);
+  const to = normalizeTopic(toTopic);
+  const updated = await renameTopic(userId, from, to);
+  emitUserEvent(userId, "topic_renamed", { from, to, updated });
+  return { from, to, updated };
 }
 
 export async function deleteUserMemory(userId: string, memoryId: string): Promise<MemoryEvent | null> {

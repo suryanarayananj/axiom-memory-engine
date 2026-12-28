@@ -8,8 +8,8 @@ export async function createApp(): Promise<FastifyInstance> {
   const app = Fastify({ logger: true });
   await app.register(cors, {
     origin: env.CORS_ORIGIN,
-    methods: ["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Accept", "mcp-session-id", "mcp-protocol-version", "Last-Event-ID"],
+    methods: ["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Accept", "mcp-session-id", "mcp-protocol-version", "Last-Event-ID", "x-axiom-user-id"],
     exposedHeaders: ["mcp-session-id", "mcp-protocol-version"],
   });
   await registerApiRoutes(app);
