@@ -66,7 +66,7 @@ export function TopicSidebar({
   }
 
   return (
-    <aside className="flex min-h-80 w-full flex-col bg-zinc-900 lg:h-full lg:w-64">
+    <aside className="flex min-h-0 w-full shrink-0 flex-col overflow-hidden bg-zinc-900 lg:h-full lg:w-64">
       <div className="flex items-center justify-between gap-2 px-3 py-3">
         <p className="text-lg font-semibold text-zinc-100">Topic</p>
         <button

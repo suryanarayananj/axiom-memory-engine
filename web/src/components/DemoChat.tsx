@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp } from "lucide-react";
 import { sendChat, type SearchHit } from "../lib/api";
 
@@ -21,6 +21,15 @@ export function DemoChat({ userId, healthy, topic, onRenamedTopic }: DemoChatPro
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const scrollerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const node = scrollerRef.current;
+    if (!node) {
+      return;
+    }
+    node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+  }, [messages, busy]);
 
   async function onSend(): Promise<void> {
     const message = draft.trim();
@@ -50,8 +59,8 @@ export function DemoChat({ userId, healthy, topic, onRenamedTopic }: DemoChatPro
   const canSend = healthy && !busy && draft.trim().length > 0;
 
   return (
-    <section className="flex min-h-[70vh] flex-1 flex-col bg-zinc-950 lg:min-h-0 lg:overflow-hidden">
-      <div className="flex-1 overflow-y-auto">
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-950">
+      <div ref={scrollerRef} className="flex-1 overflow-y-auto">
         {messages.length === 0 ? (
           <div className="flex h-full min-h-64 items-center justify-center px-4">
             <p className="text-center text-2xl font-medium text-zinc-200">Add a memory, or change one</p>
