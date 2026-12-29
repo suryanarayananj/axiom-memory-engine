@@ -63,8 +63,8 @@ export function McpConfigModal({ userId, apiUrl, onClose }: McpConfigModalProps)
           <div>
             <h2 className="text-base font-semibold text-zinc-100">Connect via MCP</h2>
             <p className="mt-1 text-xs text-zinc-500">
-              Copy this URL into Claude. It already includes your id, so this browser and Claude share memory. Other
-              visitors get a different id.
+              Copy this URL into any MCP client. It already includes your id, so this browser and the client share
+              memory. Other visitors get a different id.
             </p>
           </div>
           <button type="button" aria-label="Close MCP config" onClick={onClose} className="text-zinc-400">
@@ -74,7 +74,7 @@ export function McpConfigModal({ userId, apiUrl, onClose }: McpConfigModalProps)
         <CopyBlock
           label="Server URL"
           value={mcpUrl}
-          hint="Claude Desktop → Connectors → Add custom connector. No extra header. No user_id in chat."
+          hint="Paste as a remote MCP server URL. No extra header. No user_id in chat."
         />
       </div>
     </div>
